@@ -30,6 +30,7 @@ const TODOS_INDEX_EXISTS_RULE_KEY = "docs-structure/todos-index-exists";
 const DOMAIN_DOCS_COMPLETE_RULE_KEY = "docs-structure/domain-docs-complete";
 const BANNED_LONG_LIVED_PATH_RULE_KEY = "docs-structure/no-banned-long-lived-path";
 const MARKDOWN_LINK_TARGET_EXISTS_RULE_KEY = "docs-structure/markdown-link-target-exists";
+const ORPHANED_DOC_RULE_KEY = "docs-structure/orphaned-doc";
 const TODO_SPEC_SECTIONS_RULE_KEY = "docs-structure/todo-spec-has-required-sections";
 const BEHAVIOR_BASELINE_ARTIFACTS_EXIST_RULE_KEY =
   "docs-structure/behavior-baseline-artifacts-exist";
@@ -73,7 +74,7 @@ const cleanDocs: ReadonlyArray<FixtureFile> = [
   {
     filename: "INDEX.md",
     contents:
-      "# Documentation index\n\n- [Architecture](ARCHITECTURE.md)\n- [Glossary](GLOSSARY.md)\n",
+      "# Documentation index\n\n- [Architecture](ARCHITECTURE.md)\n- [Glossary](GLOSSARY.md)\n- [Guide](guide.md)\n",
   },
   {
     filename: "ARCHITECTURE.md",
@@ -291,7 +292,8 @@ describe("checkDocsStructure", () => {
           docFile.filename === "INDEX.md"
             ? {
                 filename: "INDEX.md",
-                contents: "# Documentation index\n\n- [Architecture](ARCHITECTURE.md)\n",
+                contents:
+                  "# Documentation index\n\n- [Architecture](ARCHITECTURE.md)\n- [Guide](guide.md)\n",
               }
             : docFile,
         ),
@@ -827,6 +829,80 @@ describe("checkDocsStructure", () => {
       ],
     });
     expect(ruleKeysFor(rootDirectory)).not.toContain(MARKDOWN_LINK_TARGET_EXISTS_RULE_KEY);
+  });
+
+  it("flags a root doc with no inbound route from the router chain", () => {
+    const rootDirectory = writeCleanLayout({
+      rootMarkdown: [{ filename: "PRODUCT.md", contents: "# Product\n\nA first-class promise.\n" }],
+    });
+    const flagged = checkDocsStructure(rootDirectory).find(
+      (diagnostic) => diagnostic.rule === ORPHANED_DOC_RULE_KEY,
+    );
+    expect(flagged).toBeDefined();
+    expect(flagged?.filePath).toBe("PRODUCT.md");
+    expect(flagged?.message).toContain("no inbound route");
+  });
+
+  it("flags a docs/ file that only another orphan links to", () => {
+    const rootDirectory = writeCleanLayout({
+      docs: [
+        ...cleanDocs,
+        { filename: "island-a.md", contents: "# Island A\n\nSee [B](island-b.md).\n" },
+        { filename: "island-b.md", contents: "# Island B\n\nSee [A](island-a.md).\n" },
+      ],
+    });
+    const orphanPaths = checkDocsStructure(rootDirectory)
+      .filter((diagnostic) => diagnostic.rule === ORPHANED_DOC_RULE_KEY)
+      .map((diagnostic) => diagnostic.filePath);
+    expect(orphanPaths).toContain("docs/island-a.md");
+    expect(orphanPaths).toContain("docs/island-b.md");
+  });
+
+  it("reaches docs transitively through backtick path mentions", () => {
+    const rootDirectory = writeCleanLayout({
+      docs: [
+        ...cleanDocs.map((docFile) =>
+          docFile.filename === "guide.md"
+            ? { filename: "guide.md", contents: "# Guide\n\nDeep detail: `docs/deep.md`.\n" }
+            : docFile,
+        ),
+        { filename: "deep.md", contents: "# Deep\n\nDetail.\n" },
+      ],
+    });
+    expect(ruleKeysFor(rootDirectory)).not.toContain(ORPHANED_DOC_RULE_KEY);
+  });
+
+  it("counts a route from a README as reachable", () => {
+    const rootDirectory = writeCleanLayout({
+      rootMarkdown: [
+        { filename: "README.md", contents: "# Readme\n\nSee [notes](docs/notes.md).\n" },
+      ],
+      docs: [...cleanDocs, { filename: "notes.md", contents: "# Notes\n\nDetail.\n" }],
+    });
+    expect(ruleKeysFor(rootDirectory)).not.toContain(ORPHANED_DOC_RULE_KEY);
+  });
+
+  it("never flags forge-convention basenames or contract-fixed routes", () => {
+    const rootDirectory = writeCleanLayout({
+      rootMarkdown: [
+        { filename: "CHANGELOG.md", contents: "# Changelog\n\n- 1.0.0\n" },
+        { filename: "CONTRIBUTING.md", contents: "# Contributing\n\nOpen a PR.\n" },
+      ],
+      docs: [
+        ...cleanDocs,
+        { filename: "todos/INDEX.md", contents: "# Todo specs\n\nNo open specs.\n" },
+      ],
+    });
+    expect(ruleKeysFor(rootDirectory)).not.toContain(ORPHANED_DOC_RULE_KEY);
+  });
+
+  it("emits no orphan findings when the repo has no parseable router root", () => {
+    const rootDirectory = writeLayout({
+      docs: [{ filename: "stray.md", contents: "# Stray\n\nDetail.\n" }],
+    });
+    const ruleKeys = ruleKeysFor(rootDirectory);
+    expect(ruleKeys).toContain(ENTRY_POINT_EXISTS_RULE_KEY);
+    expect(ruleKeys).not.toContain(ORPHANED_DOC_RULE_KEY);
   });
 
   it("flags todo specs missing required sections", () => {

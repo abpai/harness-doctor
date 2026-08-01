@@ -16,6 +16,7 @@ import {
   ENTRY_POINT_MAX_LINES,
   ENTRY_POINT_MIN_DOCS_LINKS,
   MONOLITHIC_DOC_MAX_LINES,
+  ORPHAN_EXEMPT_DOC_BASENAMES,
   SPEC_CONTRACT_REQUIRED_SECTIONS,
   SPEC_CONTRACT_SUFFICIENCY_COLUMN_ALIASES,
   STRUCTURE_MD_FILENAME,
@@ -60,6 +61,7 @@ const TODOS_INDEX_EXISTS_RULE_KEY = "docs-structure/todos-index-exists";
 const DOMAIN_DOCS_COMPLETE_RULE_KEY = "docs-structure/domain-docs-complete";
 const BANNED_LONG_LIVED_PATH_RULE_KEY = "docs-structure/no-banned-long-lived-path";
 const MARKDOWN_LINK_TARGET_EXISTS_RULE_KEY = "docs-structure/markdown-link-target-exists";
+const ORPHANED_DOC_RULE_KEY = "docs-structure/orphaned-doc";
 const TODO_SPEC_SECTIONS_RULE_KEY = "docs-structure/todo-spec-has-required-sections";
 const BEHAVIOR_BASELINE_ARTIFACTS_EXIST_RULE_KEY =
   "docs-structure/behavior-baseline-artifacts-exist";
@@ -1755,6 +1757,134 @@ const checkMarkdownLinkTargets = (
   return diagnostics;
 };
 
+// ── docs-structure/orphaned-doc ─────────────────────────────────────────
+// Reachability over the markdown route graph. Agents navigate by routes,
+// not directory listings, so a doc that no chain of links reaches from a
+// router root is provably unread and silently drifts from the repo it
+// describes. Candidates are the instruction surface the router chain
+// promises to cover: root-level markdown and the docs/ tree.
+//
+// Roots (and never-flagged exemptions) are entry-point files anywhere
+// (harnesses auto-load them per directory), forge-convention basenames
+// (README, CHANGELOG, …), and the contract-fixed routes other checks
+// already require at exact paths.
+const CONTRACT_FIXED_DOC_PATHS: ReadonlySet<string> = new Set([
+  docsIndexPath,
+  docsArchitecturePath,
+  docsSpecContractPath,
+  todosIndexPath,
+  behaviorInventoryPath,
+  behaviorLedgerPath,
+  ...CANONICAL_GLOSSARY_FILENAMES,
+  ...ENGINEERING_REQUIRED_DOC_PATHS,
+]);
+
+const ORPHAN_EXEMPT_BASENAME_SET: ReadonlySet<string> = new Set([
+  ...AGENT_ENTRY_POINT_FILENAMES,
+  ...ORPHAN_EXEMPT_DOC_BASENAMES,
+]);
+
+// The four required domain-doc filenames are contract-fixed one directory
+// deeper: `docs/domains/<domain>/INDEX.md` etc. — `domain-docs-complete`
+// requires them at exact paths, so orphan-flagging them would double-report.
+const isRequiredDomainDocPath = (relativePath: string): boolean => {
+  const segments = relativePath.split(path.posix.sep);
+  return (
+    segments.length === 4 &&
+    segments[0] === DOCS_DIRECTORY_NAME &&
+    segments[1] === "domains" &&
+    (DOMAIN_DOC_REQUIRED_FILENAMES as ReadonlyArray<string>).includes(segments[3] ?? "")
+  );
+};
+
+const isOrphanExemptDoc = (relativePath: string): boolean =>
+  ORPHAN_EXEMPT_BASENAME_SET.has(path.posix.basename(relativePath)) ||
+  CONTRACT_FIXED_DOC_PATHS.has(relativePath) ||
+  isRequiredDomainDocPath(relativePath);
+
+const isOrphanCandidateDoc = (relativePath: string): boolean =>
+  !relativePath.includes("/") || relativePath.startsWith(`${DOCS_DIRECTORY_NAME}/`);
+
+// Bare and inline-code path mentions (`docs/foo.md`, ./docs/foo.md,
+// @AGENTS.md) count as routes alongside rendered markdown links — short
+// maps routinely name their docs in backticks instead of link syntax. The
+// lookbehind rejects mid-path substrings (`mydocs/foo.md`) and URL tails
+// (`example.com/x.md`).
+const INLINE_MARKDOWN_PATH_PATTERN = /(?<![\w./\\-])((?:\.\.?\/)?[\w-][\w./-]*\.md)(?![\w-])/g;
+
+const collectDocRouteTargets = (file: MarkdownFile): string[] => {
+  const targets = collectMarkdownLinks(file).map((link) => link.target);
+  for (const match of file.content.matchAll(INLINE_MARKDOWN_PATH_PATTERN)) {
+    const target = match[1];
+    if (target !== undefined) targets.push(target);
+  }
+  return targets;
+};
+
+// A route target may be written relative to its source file or relative to
+// the repo root; reachability is a lenient property, so both readings count
+// (false-reachable is cheaper than a false orphan).
+const resolveDocRouteCandidates = (
+  rootDirectory: string,
+  sourceFile: MarkdownFile,
+  target: string,
+): string[] => {
+  const candidates: string[] = [];
+  const sourceRelative = toRelativePosixPath(
+    rootDirectory,
+    resolveMarkdownLinkTarget(sourceFile, target),
+  );
+  if (!sourceRelative.startsWith("..")) candidates.push(sourceRelative);
+  const rootRelative = path.posix.normalize(target.replace(/^\.\//, "").replace(/^\/+/, ""));
+  if (!rootRelative.startsWith("..")) candidates.push(rootRelative);
+  return candidates;
+};
+
+const checkOrphanedDocs = (
+  rootDirectory: string,
+  markdownFiles: ReadonlyArray<MarkdownFile>,
+): Diagnostic[] => {
+  const filesByPath = new Map(markdownFiles.map((file) => [file.relativePath, file]));
+  // Without any parseable router root the whole tree would flag at once;
+  // the entry-point / docs-index existence checks own that gap.
+  const hasRouterRoot =
+    AGENT_ENTRY_POINT_FILENAMES.some((filename) => filesByPath.has(filename)) ||
+    filesByPath.has("README.md") ||
+    filesByPath.has(docsIndexPath);
+  if (!hasRouterRoot) return [];
+
+  const reachable = new Set<string>();
+  const queue: MarkdownFile[] = [];
+  for (const file of markdownFiles) {
+    if (!isOrphanExemptDoc(file.relativePath)) continue;
+    reachable.add(file.relativePath);
+    queue.push(file);
+  }
+  while (queue.length > 0) {
+    const file = queue.pop();
+    if (file === undefined) continue;
+    for (const target of collectDocRouteTargets(file)) {
+      for (const candidate of resolveDocRouteCandidates(rootDirectory, file, target)) {
+        const targetFile = filesByPath.get(candidate);
+        if (targetFile === undefined || reachable.has(candidate)) continue;
+        reachable.add(candidate);
+        queue.push(targetFile);
+      }
+    }
+  }
+
+  return markdownFiles
+    .filter((file) => isOrphanCandidateDoc(file.relativePath) && !reachable.has(file.relativePath))
+    .map((file) =>
+      buildDocsStructureDiagnostic({
+        filePath: file.relativePath,
+        rule: ORPHANED_DOC_RULE_KEY,
+        message: `${file.relativePath} has no inbound route from the router chain (entry point, README, or ${docsIndexPath}) — a doc that no chain of links reaches is provably unread and silently drifts from the repo it describes`,
+        help: `Route to \`${file.relativePath}\` from \`${docsIndexPath}\` or the entry point, merge its content into a routed doc, or delete it; keep an intentionally unrouted file by allowlisting it under \`ignore.overrides\` in harness.config`,
+      }),
+    );
+};
+
 // ── docs-structure/todo-spec-has-required-sections ──────────────────────
 const checkTodoSpecSections = (
   rootDirectory: string,
@@ -1838,6 +1968,7 @@ export const checkDocsStructure = (
     ...checkDomainDocsComplete(rootDirectory),
     ...checkBannedLongLivedPaths(rootDirectory),
     ...checkMarkdownLinkTargets(rootDirectory, markdownFiles),
+    ...checkOrphanedDocs(rootDirectory, markdownFiles),
     ...checkTodoSpecSections(rootDirectory, ignoreMatcher),
   ];
 };
