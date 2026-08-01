@@ -237,6 +237,20 @@ export const CANONICAL_GLOSSARY_FILENAMES = [
   "docs/reference/glossary.md",
 ] as const;
 
+// Markdown basenames a forge or agent harness surfaces by convention
+// (GitHub renders README/CONTRIBUTING/etc. without any inbound link, and
+// release tooling owns CHANGELOG), so the orphaned-doc reachability check
+// never treats them as unrouted. Entry-point filenames are exempt
+// separately via `AGENT_ENTRY_POINT_FILENAMES`.
+export const ORPHAN_EXEMPT_DOC_BASENAMES = [
+  "README.md",
+  "CHANGELOG.md",
+  "LICENSE.md",
+  "CONTRIBUTING.md",
+  "CODE_OF_CONDUCT.md",
+  "SECURITY.md",
+] as const;
+
 export const DOMAIN_DOC_REQUIRED_FILENAMES = [
   "INDEX.md",
   "code-map.md",

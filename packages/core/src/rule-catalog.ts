@@ -175,6 +175,10 @@ export const HARNESS_DOCTOR_RULE_CATALOG: ReadonlyArray<CoreRuleMetadata> = [
     "Fix or remove markdown links whose targets no longer exist in the repo.",
   ),
   docsStructureRule(
+    "orphaned-doc",
+    "Route the doc from docs/INDEX.md or the entry point, merge it into a routed doc, or delete it; allowlist intentional exceptions under ignore.overrides.",
+  ),
+  docsStructureRule(
     "todo-spec-has-required-sections",
     "Add the missing sections (status, scope, start here, invariants, validation, close when) to the todo spec.",
   ),

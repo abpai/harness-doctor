@@ -273,6 +273,19 @@ not exist.
 **The fix:** update the link to the current repo path, create the missing target
 if it is a real route, or remove the stale reference.
 
+## docs-structure/orphaned-doc
+
+**What fired:** a root-level markdown file or a file under `docs/` has no
+inbound route — no chain of markdown links or inline path mentions reaches it
+from the router chain (the entry point, a README, `docs/INDEX.md`, or another
+contract-fixed route).
+
+**The fix:** route to it from `docs/INDEX.md` or the entry point, merge its
+content into a doc that is already routed, or delete it. A doc no agent can
+reach is provably unread, however important its content claims to be. Keep an
+intentionally unrouted file (an archive, a generated report) by allowlisting
+it for this rule under `ignore.overrides` in `harness.config`.
+
 ## docs-structure/todo-spec-has-required-sections
 
 **What fired:** a durable todo spec under `docs/todos/` lacks the sections that
