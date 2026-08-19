@@ -12,6 +12,7 @@
  *
  * Keep entries in sync with the rule keys the checks emit
  * (`checks/docs-structure.ts`, `checks/pnpm-hardening.ts`,
+ * `checks/prepush-checks.ts`,
  * `check-dead-code.ts`) — `rule-catalog.test.ts` asserts the catalog
  * matches the emitted keys.
  */
@@ -187,6 +188,17 @@ export const HARNESS_DOCTOR_RULE_CATALOG: ReadonlyArray<CoreRuleMetadata> = [
     tags: ["supply-chain"],
     recommendation:
       "Harden pnpm against supply-chain attacks: set minimumReleaseAge and related settings in pnpm-workspace.yaml.",
+    defaultEnabled: true,
+  },
+  {
+    key: "harness-doctor/require-prepush-checks",
+    plugin: "harness-doctor",
+    rule: "require-prepush-checks",
+    category: "Maintainability",
+    defaultSeverity: "warn",
+    tags: ["workflow"],
+    recommendation:
+      "Run the cheap check CI enforces before a commit reaches CI: track a pre-commit or pre-push hook, or document the pre-push command.",
     defaultEnabled: true,
   },
   deadCodeRule("unused-file", "Delete the unreachable file or wire it back into the module graph."),

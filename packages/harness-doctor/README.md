@@ -181,8 +181,9 @@ interface HarnessDoctorConfig {
 Rule keys in `rules`, `ignore.rules`, `surfaces.*.includeRules`, and
 `surfaces.*.excludeRules` must be plugin-prefixed. Use
 `harness-doctor/docs-structure/<rule>` for docs-structure checks,
-`harness-doctor/require-pnpm-hardening` for pnpm hardening, and
-`knip/<rule>` for dead-code checks. For example,
+`harness-doctor/require-pnpm-hardening` for pnpm hardening,
+`harness-doctor/require-prepush-checks` for the pre-push reachability of a
+check CI enforces, and `knip/<rule>` for dead-code checks. For example,
 `"docs-structure/spec-contract-exists": "off"` is not a valid override key;
 use `"harness-doctor/docs-structure/spec-contract-exists": "off"`.
 

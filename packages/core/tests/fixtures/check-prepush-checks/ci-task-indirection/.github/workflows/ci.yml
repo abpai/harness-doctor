@@ -1,0 +1,8 @@
+name: CI
+on: [pull_request]
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - run: bun run lint
+      - run: bun test
