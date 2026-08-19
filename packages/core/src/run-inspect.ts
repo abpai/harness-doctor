@@ -15,6 +15,7 @@ import type {
 import { buildDiagnosticPipeline } from "./build-diagnostic-pipeline.js";
 import { checkDocsStructure } from "./checks/docs-structure.js";
 import { checkPnpmHardening } from "./checks/pnpm-hardening.js";
+import { checkPrepushChecks } from "./checks/prepush-checks.js";
 import { DEFAULT_SHOW_WARNINGS } from "./constants.js";
 import { deadCodeMaySurfaceWhenWarningsHidden } from "./utils/dead-code-may-surface.js";
 import { HarnessDoctorError } from "./errors.js";
@@ -259,6 +260,7 @@ export const runInspect = <HooksR = never>(
       input.baselineCheck ?? resolvedConfig.config?.baselineCheck ?? false;
     const environmentDiagnostics: ReadonlyArray<Diagnostic> = [
       ...checkPnpmHardening(scanDirectory),
+      ...checkPrepushChecks(scanDirectory),
       ...checkDocsStructure(scanDirectory, {
         docsContract: resolvedConfig.config?.docsContract === true,
         baselineCheck: shouldCheckBehaviorBaseline,

@@ -1,0 +1,6 @@
+stages: [verify]
+lint:
+  stage: verify
+  script:
+    - ruff format --check .
+    - pytest

@@ -1,0 +1,11 @@
+name: Publish
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          gofmt -w \
+            server/server.go
+      - run: npx prettier --write .
+      - run: npm test

@@ -31,6 +31,7 @@ export * from "./calculate-score.js";
 export * from "./check-dead-code.js";
 export * from "./checks/docs-structure.js";
 export * from "./checks/pnpm-hardening.js";
+export * from "./checks/prepush-checks.js";
 export * from "./collect-ignore-patterns.js";
 export * from "./constants.js";
 export * from "./diagnostic-surface.js";
